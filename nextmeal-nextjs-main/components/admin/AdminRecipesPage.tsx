@@ -4,6 +4,7 @@ import { useState, useEffect } from "react";
 import { useRouter } from "next/navigation";
 import { useUser } from "@/context/UserContext";
 import { adminApi, type AdminRecipe } from "@/utils/api";
+import type { UpdateRecipeInput } from "@/utils/api";
 import {
   ChefHat,
   Search,
@@ -18,6 +19,10 @@ import {
   ArrowLeft,
 } from "lucide-react";
 import { RecipeEditModal } from "@/components/recipes/RecipeEditModal";
+import { AuthenticatedImage } from "@/components/ui/AuthenticatedImage";
+
+const DEFAULT_RECIPE_IMAGE =
+  "https://images.unsplash.com/photo-1546069901-ba9599a7e63c?w=400&q=80";
 
 export default function AdminRecipesPage() {
   const router = useRouter();
@@ -29,7 +34,14 @@ export default function AdminRecipesPage() {
   const [currentPage, setCurrentPage] = useState(1);
   const [totalPages, setTotalPages] = useState(1);
   const [total, setTotal] = useState(0);
+  const [pageJumpInput, setPageJumpInput] = useState<string>("");
   const [editingRecipe, setEditingRecipe] = useState<AdminRecipe | null>(null);
+  const [imageErrors, setImageErrors] = useState<Record<string, boolean>>({});
+  const [imageReloadVersion, setImageReloadVersion] = useState<number>(0);
+
+  useEffect(() => {
+    setPageJumpInput(String(currentPage));
+  }, [currentPage]);
 
   useEffect(() => {
     if (!isAdmin) {
@@ -43,6 +55,8 @@ export default function AdminRecipesPage() {
     try {
       setIsLoading(true);
       setError(null);
+      setImageErrors({});
+      setImageReloadVersion(Date.now());
       const response = await adminApi.getAllRecipes({
         page: currentPage,
         per_page: 15,
@@ -69,16 +83,26 @@ export default function AdminRecipesPage() {
     }
   };
 
-  const handleUpdateRecipe = async (recipeData: Partial<AdminRecipe>) => {
+  const handleUpdateRecipe = async (recipeData: UpdateRecipeInput) => {
     if (!editingRecipe) return;
 
     try {
-      await adminApi.updateRecipe(editingRecipe.id, recipeData);
+      // adminApi.updateRecipe expects a Partial<Recipe>-shaped object but only needs ingredientId/quantity/unit.
+      // RecipeEditModal provides UpdateRecipeInput, which is compatible for the fields we send.
+      await adminApi.updateRecipe(editingRecipe.id, recipeData as unknown as Parameters<typeof adminApi.updateRecipe>[1]);
       setEditingRecipe(null);
       loadRecipes();
     } catch (err) {
       alert(err instanceof Error ? err.message : "Failed to update recipe");
     }
+  };
+
+  const handleJumpToPage = () => {
+    if (!pageJumpInput) return;
+    const parsed = Number.parseInt(pageJumpInput, 10);
+    if (Number.isNaN(parsed)) return;
+    const clamped = Math.max(1, Math.min(totalPages, parsed));
+    setCurrentPage(clamped);
   };
 
   if (!isAdmin) {
@@ -142,15 +166,19 @@ export default function AdminRecipesPage() {
                 onClick={() => router.push(`/recipe/${recipe.id}?from=admin`)}
                 className="bg-white dark:bg-gray-800 rounded-lg shadow-sm border border-gray-200 dark:border-gray-700 overflow-hidden hover:shadow-md transition-shadow cursor-pointer"
               >
-                {recipe.imageUrl && (
-                  <div className="h-48 bg-gray-200 dark:bg-gray-700">
-                    <img
-                      src={recipe.imageUrl.startsWith("http") ? recipe.imageUrl : `${process.env.NEXT_PUBLIC_API_URL?.replace("/api", "") || "http://localhost:8000"}${recipe.imageUrl}`}
+                <div className="h-48 bg-gray-200 dark:bg-gray-700 flex items-center justify-center overflow-hidden">
+                  {!imageErrors[recipe.id] ? (
+                    <AuthenticatedImage
+                      imageUrl={recipe.imageUrl}
                       alt={recipe.name}
                       className="w-full h-full object-cover"
+                      imageKey={imageReloadVersion}
+                      onError={() => setImageErrors((prev) => ({ ...prev, [recipe.id]: true }))}
                     />
-                  </div>
-                )}
+                  ) : (
+                    <img src={DEFAULT_RECIPE_IMAGE} alt={recipe.name} className="w-full h-full object-cover" />
+                  )}
+                </div>
                 <div className="p-4">
                   <h3 className="text-lg font-semibold text-gray-900 dark:text-gray-100 mb-2">
                     {recipe.name}
@@ -226,6 +254,29 @@ export default function AdminRecipesPage() {
                 >
                   <ChevronRight className="w-4 h-4" />
                 </button>
+
+                <div className="flex items-center gap-2 ml-3">
+                  <span className="text-sm text-gray-700 dark:text-gray-300">Jump to</span>
+                  <input
+                    type="number"
+                    inputMode="numeric"
+                    min={1}
+                    max={totalPages}
+                    value={pageJumpInput}
+                    onChange={(e) => setPageJumpInput(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter") handleJumpToPage();
+                    }}
+                    className="w-20 text-sm px-2 py-1 border border-gray-300 dark:border-gray-600 rounded-lg focus:outline-none focus:ring-2 focus:ring-green-500 bg-white dark:bg-gray-700 text-gray-900 dark:text-gray-100"
+                  />
+                  <button
+                    onClick={handleJumpToPage}
+                    disabled={isLoading}
+                    className="px-3 py-1 text-sm bg-green-600 hover:bg-green-700 disabled:bg-green-500/70 text-white rounded-lg transition-colors"
+                  >
+                    Go
+                  </button>
+                </div>
               </div>
             </div>
           )}

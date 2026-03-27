@@ -2,10 +2,10 @@
 
 import { useState, useEffect, useRef } from "react";
 import { X, Plus, Trash2, Camera, Loader2, ImageIcon } from "lucide-react";
-import Image from "next/image";
 import type { Recipe } from "@/types";
 import { recipesApi, cuisinesApi, cookingMethodsApi } from "@/utils/api";
 import type { CuisineOption, CookingMethodOption, UpdateRecipeInput } from "@/utils/api";
+import { AuthenticatedImage } from "@/components/ui/AuthenticatedImage";
 import { IngredientSelectRow } from "./IngredientSelectRow";
 
 type RecipeEditModalProps = {
@@ -27,6 +27,7 @@ export function RecipeEditModal({ recipe, isOpen, onClose, onSave }: RecipeEditM
   const [isLoading, setIsLoading] = useState(false);
   const [isUploadingImage, setIsUploadingImage] = useState(false);
   const [imagePreview, setImagePreview] = useState<string | null>(null);
+  const [imageVersion, setImageVersion] = useState<number>(0);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [cuisines, setCuisines] = useState<CuisineOption[]>([]);
   const [cookingMethods, setCookingMethods] = useState<CookingMethodOption[]>([]);
@@ -41,6 +42,12 @@ export function RecipeEditModal({ recipe, isOpen, onClose, onSave }: RecipeEditM
     methodId: null as string | null,
   });
 
+  const normalizeImageValue = (value: unknown): string => {
+    const s = String(value ?? "").trim();
+    // Some backends accidentally return values with surrounding quotes: '"uploads/x.jpg"'
+    return s.replace(/^['"`]+|['"`]+$/g, "");
+  };
+
   useEffect(() => {
     cuisinesApi.getAll().then(setCuisines).catch(() => {});
     cookingMethodsApi.getAll().then(setCookingMethods).catch(() => {});
@@ -53,7 +60,7 @@ export function RecipeEditModal({ recipe, isOpen, onClose, onSave }: RecipeEditM
         recipe.ingredients && recipe.ingredients.length > 0
           ? recipe.ingredients.map((i) => ({
               ingredientId: i.ingredientId,
-              ingredientName: i.ingredientName,
+              ingredientName: i.ingredientName ?? "",
               quantity: i.quantity,
               unit: i.unit,
               allowedUnits: i.allowedUnits ?? [i.unit],
@@ -65,11 +72,13 @@ export function RecipeEditModal({ recipe, isOpen, onClose, onSave }: RecipeEditM
         servings: recipe.servings,
         ingredientRows: rows,
         instructions: recipe.instructions.length > 0 ? recipe.instructions : [""],
-        imageUrl: recipe.imageUrl || "",
+        imageUrl: normalizeImageValue(recipe.imageUrl),
         cuisineId: recipe.cuisineId ?? null,
         methodId: recipe.methodId ?? null,
       });
-      setImagePreview(recipe.imageUrl || null);
+      const cleanedImageUrl = normalizeImageValue(recipe.imageUrl);
+      setImagePreview(cleanedImageUrl || null);
+      setImageVersion(0);
     }
   }, [recipe]);
 
@@ -138,11 +147,37 @@ export function RecipeEditModal({ recipe, isOpen, onClose, onSave }: RecipeEditM
     setIsUploadingImage(true);
     try {
       const result = await recipesApi.uploadImage(recipe.id, file);
-      const fullUrl = result.image_url.startsWith("http") 
-        ? result.image_url 
-        : `${process.env.NEXT_PUBLIC_API_URL?.replace("/api", "") || "http://localhost:8000"}${result.image_url}`;
-      setImagePreview(fullUrl);
-      setFormData((prev) => ({ ...prev, imageUrl: result.image_url }));
+      // Debug: inspect what the backend returns for image URLs
+      console.log("recipesApi.uploadImage result", result);
+      // Backend responses have been inconsistent across endpoints.
+      // Prefer `image_url`, but fall back to `full_url` or camelCase variants.
+      const r = result as unknown as Record<string, unknown>;
+      const nested = (r.data && typeof r.data === "object" ? (r.data as Record<string, unknown>) : {}) as Record<
+        string,
+        unknown
+      >;
+
+      const imageUrlFromResponse = (r.image_url ?? r.imageUrl ?? nested.image_url ?? nested.imageUrl ?? "") as
+        | string
+        | number;
+      const fullUrlFromResponse = (r.full_url ?? r.fullUrl ?? nested.full_url ?? nested.fullUrl ?? "") as
+        | string
+        | number;
+      const cleanedImageUrl = normalizeImageValue(imageUrlFromResponse);
+      const cleanedFullUrl = normalizeImageValue(fullUrlFromResponse);
+
+      // Prefer full_url for display if provided (often includes access/auth details).
+      const finalUrl = cleanedFullUrl || cleanedImageUrl;
+      console.log("uploadImage parsed urls", { imageUrlFromResponse, fullUrlFromResponse, cleanedImageUrl, cleanedFullUrl, finalUrl });
+      if (!finalUrl) {
+        console.error("uploadImage did not return an image url:", result);
+        alert("Image uploaded, but the server did not return an image URL.");
+        return;
+      }
+
+      setImagePreview(finalUrl);
+      setImageVersion(Date.now());
+      setFormData((prev) => ({ ...prev, imageUrl: finalUrl }));
     } catch (error) {
       console.error("Failed to upload image:", error);
       alert(error instanceof Error ? error.message : "Failed to upload image. Please try again.");
@@ -159,6 +194,7 @@ export function RecipeEditModal({ recipe, isOpen, onClose, onSave }: RecipeEditM
     try {
       await recipesApi.removeImage(recipe.id);
       setImagePreview(null);
+      setImageVersion(0);
       setFormData((prev) => ({ ...prev, imageUrl: "" }));
     } catch (error) {
       console.error("Failed to remove image:", error);
@@ -202,7 +238,7 @@ export function RecipeEditModal({ recipe, isOpen, onClose, onSave }: RecipeEditM
           unit: row.unit,
         })),
         instructions: filteredInstructions,
-        imageUrl: formData.imageUrl || undefined,
+        imageUrl: normalizeImageValue(formData.imageUrl) || undefined,
         cuisineId: formData.cuisineId || null,
         methodId: formData.methodId || null,
       });
@@ -324,13 +360,14 @@ export function RecipeEditModal({ recipe, isOpen, onClose, onSave }: RecipeEditM
               <div className="flex items-start gap-4">
                 {/* Image Preview */}
                 <div className="relative w-32 h-32 flex-shrink-0">
-                  {imagePreview ? (
+                  {imagePreview && imagePreview.trim() ? (
                     <div className="relative w-full h-full rounded-lg overflow-hidden group">
-                      <Image
-                        src={imagePreview.startsWith("http") ? imagePreview : `${process.env.NEXT_PUBLIC_API_URL?.replace("/api", "") || "http://localhost:8000"}${imagePreview}`}
+                      <AuthenticatedImage
+                        imageUrl={imagePreview}
                         alt="Recipe preview"
-                        fill
-                        className="object-cover"
+                        className="w-full h-full object-cover"
+                        imageKey={imageVersion}
+                        onError={() => setImagePreview(null)}
                       />
                       <div className="absolute inset-0 bg-black/50 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center gap-2">
                         <button

@@ -5,6 +5,7 @@ import type { Recipe } from "@/types";
 import { Heart, Clock, Users } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useState, useMemo } from "react";
+import { AuthenticatedImage } from "@/components/ui/AuthenticatedImage";
 
 function RecipeCard({ recipe, ingredients }: { recipe: Recipe; ingredients: any[] }) {
   const router = useRouter();
@@ -25,17 +26,12 @@ function RecipeCard({ recipe, ingredients }: { recipe: Recipe; ingredients: any[
       onClick={() => router.push(`/recipe/${recipe.id}?from=favorites`)}
     >
       <div className="relative h-48 bg-gray-200 dark:bg-gray-700">
-        {recipe.imageUrl && !imageError ? (
-          <img
-            src={recipe.imageUrl.startsWith("http") ? recipe.imageUrl : `${process.env.NEXT_PUBLIC_API_URL?.replace("/api", "") || "http://localhost:8000"}${recipe.imageUrl}`}
+        {!imageError ? (
+          <AuthenticatedImage
+            imageUrl={recipe.imageUrl}
             alt={recipe.name}
             className="w-full h-full object-cover"
-            onError={(e) => {
-              e.preventDefault();
-              e.stopPropagation();
-              setImageError(true);
-            }}
-            loading="lazy"
+            onError={() => setImageError(true)}
           />
         ) : (
           <div className="w-full h-full flex items-center justify-center bg-gradient-to-br from-green-100 to-blue-100 dark:from-green-900/30 dark:to-blue-900/30">

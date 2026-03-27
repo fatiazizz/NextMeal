@@ -9,6 +9,8 @@ import { useRouter, useSearchParams } from "next/navigation";
 import type { Recipe } from "@/types";
 import { RecipeEditModal } from "./RecipeEditModal";
 import { recommendationsApi, recipesApi, adminApi } from "@/utils/api";
+import type { UpdateRecipeInput } from "@/utils/api";
+import { AuthenticatedImage } from "@/components/ui/AuthenticatedImage";
 
 export function RecipePage({ id }: { id: string }) {
   const router = useRouter();
@@ -19,11 +21,13 @@ export function RecipePage({ id }: { id: string }) {
   const fromPage = searchParams.get("from") || "meals";
 
   const [imageError, setImageError] = useState(false);
+  const [imageReloadVersion, setImageReloadVersion] = useState<number>(0);
   const [showEditModal, setShowEditModal] = useState(false);
   const [isDeleting, setIsDeleting] = useState(false);
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
   const [isUsing, setIsUsing] = useState(false);
   const [fetchedRecipe, setFetchedRecipe] = useState<Recipe | null>(null);
+
   const [isFetchingRecipe, setIsFetchingRecipe] = useState(false);
 
   const recipeFromContext = useMemo(() => recipes.find((r) => r.id === id), [id, recipes]);
@@ -53,9 +57,10 @@ export function RecipePage({ id }: { id: string }) {
   // Reset image error when recipe or imageUrl changes (e.g. after refresh)
   useEffect(() => {
     setImageError(false);
-  }, [recipe?.imageUrl]);
+  }, [recipe?.imageUrl, imageReloadVersion]);
 
   const favorite = recipe ? isFavorite(recipe.id) : false;
+  // Note: actual image access is handled by `AuthenticatedImage` via an authenticated proxy.
 
   // Permission checks: admin can edit/delete any recipe when viewing from admin dashboard
   const canEdit = recipe ? (fromPage === "admin" && isAdmin ? true : canEditRecipe(recipe.ownerUserId)) : false;
@@ -65,12 +70,12 @@ export function RecipePage({ id }: { id: string }) {
     setShowEditModal(true);
   };
 
-  const handleSaveEdit = async (recipeId: string, data: Partial<Recipe>) => {
+  const handleSaveEdit = async (recipeId: string, data: UpdateRecipeInput) => {
     if (fromPage === "admin" && isAdmin) {
-      const updated = await adminApi.updateRecipe(recipeId, data);
+      const updated = await adminApi.updateRecipe(recipeId, data as unknown as Parameters<typeof adminApi.updateRecipe>[1]);
       setFetchedRecipe((prev) => (prev?.id === recipeId ? { ...prev, ...updated } : prev));
     } else {
-      await updateRecipe(recipeId, data);
+      await updateRecipe(recipeId, data as unknown as Parameters<typeof updateRecipe>[1]);
     }
   };
 
@@ -130,6 +135,14 @@ export function RecipePage({ id }: { id: string }) {
     );
   }
 
+  if (!recipe) {
+    return (
+      <div className="bg-white dark:bg-gray-800 rounded-lg shadow-sm border border-gray-200 dark:border-gray-700 p-12 text-center">
+        <p className="text-gray-600 dark:text-gray-400">Recipe not found.</p>
+      </div>
+    );
+  }
+
   return (
     <div className="max-w-4xl mx-auto">
       <button
@@ -151,17 +164,13 @@ export function RecipePage({ id }: { id: string }) {
       <div className="bg-white dark:bg-gray-800 rounded-lg shadow-sm border border-gray-200 dark:border-gray-700 overflow-hidden">
         {/* Recipe Image */}
         <div className="relative h-96 bg-gray-200 dark:bg-gray-700">
-          {recipe.imageUrl && !imageError ? (
-            <img
-              src={recipe.imageUrl.startsWith("http") ? recipe.imageUrl : `${process.env.NEXT_PUBLIC_API_URL?.replace("/api", "") || "http://localhost:8000"}${recipe.imageUrl}`}
+          {!imageError && recipe?.id ? (
+            <AuthenticatedImage
+              imageUrl={recipe.imageUrl}
               alt={recipe.name}
               className="w-full h-full object-cover"
-              onError={(e) => {
-                e.preventDefault();
-                e.stopPropagation();
-                setImageError(true);
-              }}
-              loading="lazy"
+              imageKey={imageReloadVersion}
+              onError={() => setImageError(true)}
             />
           ) : (
             <div className="w-full h-full flex items-center justify-center bg-gradient-to-br from-green-100 to-blue-100 dark:from-green-900/30 dark:to-blue-900/30">
@@ -246,7 +255,7 @@ export function RecipePage({ id }: { id: string }) {
           <h1 className="text-3xl font-bold text-gray-900 dark:text-gray-100 mb-2">{recipe.name}</h1>
           <p className="text-gray-700 dark:text-gray-300">{recipe.description}</p>
 
-          {user && refreshInventory && (
+          {user && (
             <button
               type="button"
               onClick={handleUseIt}
@@ -324,6 +333,8 @@ export function RecipePage({ id }: { id: string }) {
           isOpen={showEditModal}
           onClose={() => {
             setShowEditModal(false);
+            setImageError(false);
+            setImageReloadVersion(Date.now());
             refreshRecipes?.();
           }}
           onSave={handleSaveEdit}

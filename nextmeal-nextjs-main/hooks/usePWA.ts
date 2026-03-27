@@ -15,15 +15,20 @@ interface PWAState {
 }
 
 export function usePWA() {
+  // Always start with isOnline: true so server and client match (avoid hydration mismatch).
+  // Real value is set in useEffect after mount.
   const [state, setState] = useState<PWAState>({
     isInstallable: false,
     isInstalled: false,
-    isOnline: typeof navigator !== "undefined" ? navigator.onLine : true,
+    isOnline: true,
     isUpdateAvailable: false,
   });
   const [deferredPrompt, setDeferredPrompt] = useState<BeforeInstallPromptEvent | null>(null);
 
   useEffect(() => {
+    // Sync online state after mount (SSR-safe; avoids hydration mismatch)
+    setState((prev) => ({ ...prev, isOnline: navigator.onLine }));
+
     // Check if already installed
     const checkInstalled = () => {
       const isStandalone = window.matchMedia("(display-mode: standalone)").matches;

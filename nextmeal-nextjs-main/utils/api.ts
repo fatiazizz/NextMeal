@@ -13,6 +13,22 @@ import type {
 // API base URL
 const API_BASE_URL = process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000/api";
 
+function normalizeRecipeImageUrl(input: any): Recipe {
+  // Backend sometimes returns `image_url` (snake_case) while the UI expects `imageUrl` (camelCase).
+  // Normalizing here ensures the UI image rendering and edit modal both work consistently.
+  const recipe = input as Recipe & Record<string, any>;
+  if (!recipe || typeof recipe !== "object") return recipe;
+
+  if ((recipe.imageUrl === undefined || recipe.imageUrl === null) && recipe.image_url) {
+    recipe.imageUrl = recipe.image_url;
+  }
+  // Some endpoints may include both; prefer `imageUrl` but if it's empty, fall back to `image_url`.
+  if (typeof recipe.imageUrl === "string" && recipe.imageUrl.trim() === "" && recipe.image_url) {
+    recipe.imageUrl = recipe.image_url;
+  }
+  return recipe;
+}
+
 // Get auth token from localStorage
 function getAuthToken(): string | null {
   if (typeof window === "undefined") return null;
@@ -212,13 +228,13 @@ export const recipesApi = {
   // Get all recipes (system + user's custom recipes)
   async getAll(): Promise<Recipe[]> {
     const response = await apiRequest<ApiResponse<Recipe[]>>("/recipes");
-    return response.data || [];
+    return (response.data || []).map(normalizeRecipeImageUrl);
   },
 
   // Get single recipe
   async get(id: string): Promise<Recipe> {
     const response = await apiRequest<ApiResponse<Recipe>>(`/recipes/${id}`);
-    return response.data;
+    return normalizeRecipeImageUrl(response.data);
   },
 
   // Create new recipe (use ingredients array with ingredient_id, quantity, unit for DB-backed ingredients)
@@ -247,7 +263,7 @@ export const recipesApi = {
       method: "POST",
       body: JSON.stringify(body),
     });
-    return response.data;
+    return normalizeRecipeImageUrl(response.data);
   },
 
   // Update recipe (with permission check on backend)
@@ -276,7 +292,7 @@ export const recipesApi = {
       method: "PUT",
       body: JSON.stringify(body),
     });
-    return response.data;
+    return normalizeRecipeImageUrl(response.data);
   },
 
   // Delete recipe (with permission check on backend)
@@ -869,6 +885,8 @@ export const adminApi = {
     const response = await apiRequest<PaginatedResponse<AdminRecipe>>(
       `/admin/recipes${query ? `?${query}` : ""}`
     );
+    // Normalize image URL field naming (backend may return snake_case `image_url`)
+    (response.data as any) = (response.data as any).map(normalizeRecipeImageUrl);
     return response;
   },
 
@@ -1296,6 +1314,6 @@ export const adminApi = {
       method: "PUT",
       body: JSON.stringify(body),
     });
-    return response.data;
+    return normalizeRecipeImageUrl(response.data);
   },
 };

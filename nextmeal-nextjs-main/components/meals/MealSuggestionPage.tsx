@@ -24,6 +24,7 @@ import { RecipeEditModal } from "../recipes/RecipeEditModal";
 import { IngredientSelectRow } from "../recipes/IngredientSelectRow";
 import { cuisinesApi, cookingMethodsApi, recommendationsApi } from "@/utils/api";
 import type { CuisineOption, CookingMethodOption } from "@/utils/api";
+import { AuthenticatedImage } from "@/components/ui/AuthenticatedImage";
 
 export function MealSuggestionsPage() {
   const router = useRouter();
@@ -98,21 +99,32 @@ export function MealSuggestionsPage() {
     };
   }, [user, inventoryKey]);
 
+  const parseISODateToLocalMidnight = (value: string): Date | null => {
+    // Avoid `new Date("YYYY-MM-DD")` timezone shifting (treated as UTC by many engines).
+    const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value?.trim?.() ?? "");
+    if (!m) return null;
+    const y = Number(m[1]);
+    const mo = Number(m[2]);
+    const d = Number(m[3]);
+    if (!Number.isFinite(y) || !Number.isFinite(mo) || !Number.isFinite(d)) return null;
+    return new Date(y, mo - 1, d, 0, 0, 0, 0);
+  };
+
   const isIngredientExpired = (expiryDate: string): boolean => {
     if (!expiryDate) return false;
+    const expiry = parseISODateToLocalMidnight(expiryDate);
+    if (!expiry) return false;
     const today = new Date();
     today.setHours(0, 0, 0, 0);
-    const expiry = new Date(expiryDate);
-    expiry.setHours(0, 0, 0, 0);
     return expiry.getTime() < today.getTime();
   };
 
   const isIngredientExpiring = (expiryDate: string): boolean => {
     if (!expiryDate || isIngredientExpired(expiryDate)) return false;
+    const expiry = parseISODateToLocalMidnight(expiryDate);
+    if (!expiry) return false;
     const today = new Date();
     today.setHours(0, 0, 0, 0);
-    const expiry = new Date(expiryDate);
-    expiry.setHours(0, 0, 0, 0);
     const diffTime = expiry.getTime() - today.getTime();
     const diffDays = Math.ceil(diffTime / (1000 * 60 * 60 * 24));
     return diffDays >= 0 && diffDays <= 3;
@@ -270,7 +282,7 @@ export function MealSuggestionsPage() {
     e.preventDefault();
 
     const validIngredients = newRecipe.ingredientRows.filter(
-      (row): row is NonNullable<typeof row> => row != null && row.ingredientId && row.quantity >= 0
+      (row): row is NonNullable<typeof row> => row != null && !!row.ingredientId && row.quantity >= 0
     );
     const filteredInstructions = newRecipe.instructions.filter((inst) => inst.trim() !== "");
 
@@ -759,17 +771,12 @@ function SuggestionCard({
       onClick={() => router.push(`/recipe/${suggestion.id}?from=meals`)}
     >
       <div className="relative h-48 bg-gray-200 dark:bg-gray-700">
-        {recipe?.imageUrl && !imageError ? (
-          <img
-            src={recipe.imageUrl.startsWith("http") ? recipe.imageUrl : `${process.env.NEXT_PUBLIC_API_URL?.replace("/api", "") || "http://localhost:8000"}${recipe.imageUrl}`}
+        {recipe?.id && !imageError ? (
+          <AuthenticatedImage
+            imageUrl={recipe.imageUrl}
             alt={displayName}
             className="w-full h-full object-cover"
-            onError={(e) => {
-              e.preventDefault();
-              e.stopPropagation();
-              setImageError(true);
-            }}
-            loading="lazy"
+            onError={() => setImageError(true)}
           />
         ) : (
           <div className="w-full h-full flex items-center justify-center bg-gradient-to-br from-green-100 to-blue-100 dark:from-green-900/30 dark:to-blue-900/30">

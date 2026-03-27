@@ -70,13 +70,13 @@ export type Recipe = {
   /** Populated by API for edit form: ingredient id, name, quantity, unit, allowedUnits */
   ingredients?: Array<{
     ingredientId: string;
-    ingredientName: string;
+    ingredientName?: string;
     quantity: number;
     unit: string;
-    allowedUnits: string[];
+    allowedUnits?: string[];
   }>;
   instructions: string[];
-  imageUrl?: string;
+  imageUrl?: string | null;
   ownerUserId: string; // SYSTEM_USER_ID for system recipes
   createdAt?: string;
   updatedAt?: string;

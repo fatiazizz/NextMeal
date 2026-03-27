@@ -24,6 +24,7 @@ import { inventoryApi, ingredientsApi } from "@/utils/api";
 import Image from "next/image";
 import type { Ingredient, SystemIngredient } from "@/types";
 import { getIngredientDefaults, ingredientDefaults } from "../../data/ingredientDefaults";
+import { resolveImageSrc } from "@/utils/resolveImageSrc";
 
 type PendingIngredient = {
   name: string;
@@ -41,6 +42,17 @@ function formatUnitsDisplay(item: { unit: string; allowedUnits?: string[] }): st
   if (allowed.length <= 1) return item.unit;
   const others = allowed.filter((u) => u !== item.unit);
   return others.length > 0 ? `${item.unit} (also: ${others.join(", ")})` : item.unit;
+}
+
+function parseISODateToLocalMidnight(value: string): Date | null {
+  // Avoid `new Date("YYYY-MM-DD")` timezone shifting (treated as UTC by many engines).
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value?.trim?.() ?? "");
+  if (!m) return null;
+  const y = Number(m[1]);
+  const mo = Number(m[2]);
+  const d = Number(m[3]);
+  if (!Number.isFinite(y) || !Number.isFinite(mo) || !Number.isFinite(d)) return null;
+  return new Date(y, mo - 1, d, 0, 0, 0, 0);
 }
 
 export function InventoryPage() {
@@ -351,10 +363,10 @@ export function InventoryPage() {
   };
 
   const getExpiryStatus = (expiryDate: string) => {
+    const expiry = parseISODateToLocalMidnight(expiryDate);
+    if (!expiry) return { status: "fresh", days: 0, color: "text-gray-500 dark:text-gray-400" };
     const today = new Date();
     today.setHours(0, 0, 0, 0);
-    const expiry = new Date(expiryDate);
-    expiry.setHours(0, 0, 0, 0);
     const diffTime = expiry.getTime() - today.getTime();
     const diffDays = Math.ceil(diffTime / (1000 * 60 * 60 * 24));
 
@@ -920,7 +932,7 @@ export function InventoryPage() {
                             {imageUrl ? (
                               <div className="relative w-full h-full rounded-lg overflow-hidden">
                                 <Image
-                                  src={imageUrl.startsWith("http") ? imageUrl : `${process.env.NEXT_PUBLIC_API_URL?.replace("/api", "") || "http://localhost:8000"}${imageUrl}`}
+                                  src={resolveImageSrc(imageUrl) ?? imageUrl}
                                   alt={item.name}
                                   fill
                                   className="object-cover"
@@ -1005,7 +1017,7 @@ export function InventoryPage() {
                           ) : (
                             <div className="flex items-center gap-2 text-gray-900 dark:text-gray-100">
                               <Calendar className="w-4 h-4 text-gray-400" />
-                              {new Date(item.expiryDate).toLocaleDateString()}
+                              {(parseISODateToLocalMidnight(item.expiryDate) ?? new Date(item.expiryDate)).toLocaleDateString()}
                             </div>
                           )}
                         </td>

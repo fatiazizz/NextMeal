@@ -21,14 +21,49 @@ import { ingredientsApi } from "@/utils/api";
 import type { SystemIngredient } from "@/types";
 
 const LOW_STOCK_THRESHOLD = 2;
+const EXPIRING_SOON_DAYS = 3;
+
+function parseISODateToLocalMidnight(value: string): Date | null {
+  // Avoid `new Date("YYYY-MM-DD")` timezone shifting (treated as UTC by many engines).
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value?.trim?.() ?? "");
+  if (!m) return null;
+  const y = Number(m[1]);
+  const mo = Number(m[2]);
+  const d = Number(m[3]);
+  if (!Number.isFinite(y) || !Number.isFinite(mo) || !Number.isFinite(d)) return null;
+  return new Date(y, mo - 1, d, 0, 0, 0, 0);
+}
 
 function isExpired(expiryDate: string | null | undefined): boolean {
   if (!expiryDate) return false;
+  const expiry = parseISODateToLocalMidnight(expiryDate);
+  if (!expiry) return false;
   const today = new Date();
   today.setHours(0, 0, 0, 0);
-  const expiry = new Date(expiryDate);
-  expiry.setHours(0, 0, 0, 0);
   return expiry.getTime() < today.getTime();
+}
+
+/** True when expiry is in the future but within the next EXPIRING_SOON_DAYS days. */
+function isExpiringSoon(expiryDate: string | null | undefined, withinDays: number = EXPIRING_SOON_DAYS): boolean {
+  if (!expiryDate) return false;
+  const today = new Date();
+  today.setHours(0, 0, 0, 0);
+  const expiry = parseISODateToLocalMidnight(expiryDate);
+  if (!expiry) return false;
+  if (expiry.getTime() < today.getTime()) return false; // already expired
+  const threeDaysFromNow = new Date(today);
+  threeDaysFromNow.setDate(threeDaysFromNow.getDate() + withinDays);
+  return expiry.getTime() <= threeDaysFromNow.getTime();
+}
+
+function daysUntilExpiry(expiryDate: string | null | undefined): number | null {
+  if (!expiryDate) return null;
+  const today = new Date();
+  today.setHours(0, 0, 0, 0);
+  const expiry = parseISODateToLocalMidnight(expiryDate);
+  if (!expiry) return null;
+  const diff = Math.ceil((expiry.getTime() - today.getTime()) / (1000 * 60 * 60 * 24));
+  return diff < 0 ? null : diff;
 }
 
 export function ShoppingListPage() {
@@ -136,13 +171,17 @@ export function ShoppingListPage() {
     return ingredients
       .filter(
         (x) =>
-          x.quantity <= (x.minimumThreshold || LOW_STOCK_THRESHOLD) || isExpired(x.expiryDate)
+          x.quantity <= (x.minimumThreshold || LOW_STOCK_THRESHOLD) ||
+          isExpired(x.expiryDate) ||
+          isExpiringSoon(x.expiryDate)
       )
       .filter((x) => !dismissedRecommendations.has(x.id))
       .map((x) => {
         const key = x.name.toLowerCase().trim();
         const defaults = ingredientDefaults[key];
         const expired = isExpired(x.expiryDate);
+        const expiringSoon = !expired && isExpiringSoon(x.expiryDate);
+        const daysLeft = daysUntilExpiry(x.expiryDate);
         return {
           id: x.id,
           ingredientId: x.ingredientId,
@@ -152,6 +191,8 @@ export function ShoppingListPage() {
           threshold: x.minimumThreshold || LOW_STOCK_THRESHOLD,
           category: defaults?.category || x.category || "Other",
           isExpired: expired,
+          isExpiringSoon: expiringSoon,
+          daysUntilExpiry: daysLeft ?? undefined,
         };
       });
   }, [ingredients, dismissedRecommendations]);
@@ -342,7 +383,7 @@ export function ShoppingListPage() {
           </div>
 
           <p className="text-sm text-yellow-800 dark:text-yellow-200 mb-4">
-            These items are running low or have expired and may need replenishment:
+            These items are running low, expired, or expiring within {EXPIRING_SOON_DAYS} days and may need replenishment:
           </p>
 
           <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
@@ -382,7 +423,9 @@ export function ShoppingListPage() {
                           <p className="text-xs text-gray-600 dark:text-gray-400">
                             {item.isExpired
                               ? "Expired – needs replacement"
-                              : `Current: ${item.current} ${item.unit}`}
+                              : item.isExpiringSoon && item.daysUntilExpiry != null
+                                ? `Expires in ${item.daysUntilExpiry} day${item.daysUntilExpiry !== 1 ? "s" : ""} – consider replenishing`
+                                : `Current: ${item.current} ${item.unit}`}
                           </p>
                         </div>
                       </div>

@@ -9,8 +9,6 @@ import {
   ChefHat,
   Package,
   ShoppingCart,
-  Bell,
-  TrendingUp,
   Shield,
   ArrowRight,
   Settings,
@@ -104,37 +102,6 @@ export default function AdminDashboard() {
         { label: "In Use", value: statistics.ingredients.in_use },
       ],
     },
-    {
-      title: "Inventory Items",
-      value: statistics.inventory.total_items,
-      icon: Package,
-      color: "bg-orange-500",
-      link: "/admin/inventory",
-      details: [
-        { label: "Low Stock", value: statistics.inventory.low_stock_items },
-      ],
-    },
-    {
-      title: "Shopping Lists",
-      value: statistics.shopping_lists.total_items,
-      icon: ShoppingCart,
-      color: "bg-pink-500",
-      link: "/admin/shopping",
-      details: [
-        { label: "Checked", value: statistics.shopping_lists.checked_items },
-      ],
-    },
-    {
-      title: "Notifications",
-      value: statistics.notifications.total,
-      icon: Bell,
-      color: "bg-yellow-500",
-      link: "/admin",
-      details: [
-        { label: "Unread", value: statistics.notifications.unread },
-        { label: "Active", value: statistics.notifications.active },
-      ],
-    },
   ];
 
   return (
@@ -217,20 +184,6 @@ export default function AdminDashboard() {
               <span className="text-gray-900 dark:text-gray-100">Manage Ingredients</span>
             </button>
             <button
-              onClick={() => router.push("/admin/inventory")}
-              className="w-full text-left px-4 py-3 bg-gray-50 dark:bg-gray-700 rounded-lg hover:bg-gray-100 dark:hover:bg-gray-600 transition-colors flex items-center gap-3"
-            >
-              <Package className="w-5 h-5 text-gray-600 dark:text-gray-400" />
-              <span className="text-gray-900 dark:text-gray-100">View All Inventory</span>
-            </button>
-            <button
-              onClick={() => router.push("/admin/shopping")}
-              className="w-full text-left px-4 py-3 bg-gray-50 dark:bg-gray-700 rounded-lg hover:bg-gray-100 dark:hover:bg-gray-600 transition-colors flex items-center gap-3"
-            >
-              <ShoppingCart className="w-5 h-5 text-gray-600 dark:text-gray-400" />
-              <span className="text-gray-900 dark:text-gray-100">View All Shopping Lists</span>
-            </button>
-            <button
               onClick={() => router.push("/admin/settings")}
               className="w-full text-left px-4 py-3 bg-gray-50 dark:bg-gray-700 rounded-lg hover:bg-gray-100 dark:hover:bg-gray-600 transition-colors flex items-center gap-3"
             >
@@ -252,9 +205,9 @@ export default function AdminDashboard() {
               </span>
             </div>
             <div className="flex items-center justify-between">
-              <span className="text-gray-600 dark:text-gray-400">Total Resources</span>
+              <span className="text-gray-600 dark:text-gray-400">Total Content</span>
               <span className="text-gray-900 dark:text-gray-100 font-semibold">
-                {(statistics.recipes.total + statistics.ingredients.total + statistics.inventory.total_items).toLocaleString()}
+                {(statistics.recipes.total + statistics.ingredients.total).toLocaleString()}
               </span>
             </div>
             <div className="flex items-center justify-between">
